@@ -73,6 +73,112 @@
       }
     } catch (err) {}
   }, true);
+
+  /* Spotify, Apple Music, and Amazon Music taps: GoatCounter events named
+     prefix-slug (spotify-transient-preservation). Capture phase, click and
+     middle-click, and this listener never calls preventDefault. */
+  function storePrefix(host) {
+    if (host === "open.spotify.com") return "spotify";
+    if (host === "music.apple.com") return "apple";
+    if (host === "music.amazon.com") return "amazon";
+    return "";
+  }
+
+  function kebab(text) {
+    return String(text || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function tidyLabel(text) {
+    return String(text || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^listen(?:\s+to)?\s+/i, "")
+      .replace(/\s+on\s+(spotify|apple music|amazon music)$/i, "")
+      .replace(/^(spotify|apple music|amazon music)$/i, "");
+  }
+
+  function trackNameFromItem(a) {
+    var li = a.closest ? a.closest("li") : null;
+    if (!li) return "";
+    var list = li.parentElement;
+    var inTracks = list && (
+      (list.classList && list.classList.contains("tracks")) ||
+      list.tagName === "OL"
+    );
+    if (!inTracks && !(li.querySelector && li.querySelector(".track-title"))) return "";
+    var title = li.querySelector ? li.querySelector(".track-title") : null;
+    var source = title || li;
+    var clone = source.cloneNode(true);
+    var drop = clone.querySelectorAll("a, .track-listen, .track-links");
+    for (var i = 0; i < drop.length; i++) {
+      if (drop[i].parentNode) drop[i].parentNode.removeChild(drop[i]);
+    }
+    return String(clone.textContent || "")
+      .replace(/\s+/g, " ")
+      .replace(/\s+\d+:\d+\s*$/, "")
+      .trim();
+  }
+
+  function albumName() {
+    var heading = document.querySelector("h1");
+    var name = heading ? String(heading.textContent || "").replace(/\s+/g, " ").trim() : "";
+    if (!name || /^page not found$/i.test(name) || /^site map$/i.test(name)) return "";
+    return name;
+  }
+
+  function isArtistUrl(url) {
+    var path = (url.pathname || "").toLowerCase();
+    return path.indexOf("/artist/") !== -1 || path.indexOf("/artists/") !== -1;
+  }
+
+  function storeSlug(a, url) {
+    var fromTrack = kebab(trackNameFromItem(a));
+    if (fromTrack) return fromTrack;
+    var fromAria = kebab(tidyLabel(a.getAttribute("aria-label")));
+    if (fromAria) return fromAria;
+    if (isArtistUrl(url)) return "artist";
+    var fromAlbum = kebab(albumName());
+    if (fromAlbum) return fromAlbum;
+    var fromText = kebab(tidyLabel(a.textContent));
+    if (fromText) return fromText;
+    var img = a.querySelector ? a.querySelector("img[alt]") : null;
+    var fromAlt = img ? kebab(tidyLabel(img.getAttribute("alt"))) : "";
+    if (fromAlt) return fromAlt;
+    return "artist";
+  }
+
+  function countStoreTap(event) {
+    if (event.type === "click" && event.button !== 0) return;
+    if (event.type === "auxclick" && event.button !== 1) return;
+    var node = event.target;
+    if (node && node.nodeType === 3) node = node.parentNode;
+    var a = node && node.closest ? node.closest("a[href]") : null;
+    if (!a) return;
+    if (a.hasAttribute("data-goatcounter-click")) return;
+    var url;
+    try { url = new URL(a.getAttribute("href"), location.href); } catch (err) { return; }
+    var prefix = storePrefix(url.hostname.toLowerCase());
+    if (!prefix) return;
+    var slug = storeSlug(a, url);
+    if (!slug) return;
+    var name = prefix + "-" + slug;
+    try {
+      if (window.goatcounter && typeof window.goatcounter.count === "function") {
+        window.goatcounter.count({
+          path: name,
+          title: name,
+          referrer: window.location.pathname,
+          event: true
+        });
+      }
+    } catch (err) {}
+  }
+
+  document.addEventListener("click", countStoreTap, true);
+  document.addEventListener("auxclick", countStoreTap, true);
 })();
 
 /* Site menu. Same destinations on every page: About, Scores, Subscribe, then the eight albums.
